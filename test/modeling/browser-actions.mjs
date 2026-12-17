@@ -263,6 +263,41 @@ try {
     }
   });
 
+  const storeFixture = definitions(
+    '<bpmn:process id="First"/><bpmn:process id="Second"><bpmn:dataStoreReference id="Archive" name="Records"/></bpmn:process>' +
+    '<bpmn:collaboration id="C"><bpmn:participant id="A" processRef="First"/><bpmn:participant id="B" processRef="Second"/></bpmn:collaboration>',
+    'C', shapeDI('A',180,140,600,180) + shapeDI('B',180,410,600,180) + shapeDI('Archive',420,470,50,50));
+  await runCase('external-store-lifecycle', storeFixture, async page => {
+    const initial = await readModel(page);
+    const from = await clickShape(page, 'Archive'), to = await graphPoint(page, 930, 495);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 15 });
+    await page.mouse.up();
+    const outside = await readModel(page);
+    assert.ok(outside.di('Archive').bounds.x > 780);
+    assert.equal(outside.byId.Archive.$parent.id, 'Second');
+    await undo(page, initial.xml);
+    await redo(page, outside.xml);
+    for (const id of [ 'B', 'A' ]) {
+      const before = await readModel(page);
+      await clickShape(page, id, { x: 12, y: 65 });
+      await page.keyboard.press('Delete');
+      const after = await readModel(page);
+      assert.equal(after.byId[id], undefined);
+      assert.deepEqual(after.di('Archive').bounds, outside.di('Archive').bounds);
+      const planeRoot = after.parsed.rootElement.diagrams[0].plane.bpmnElement;
+      if (id === 'B') assert.equal(after.byId.Archive.$parent.id, 'First');
+      else {
+        assert.equal(planeRoot.$type, 'bpmn:Process');
+        assert.equal(after.byId.Archive.$parent, planeRoot);
+      }
+      await clickShape(page, 'Archive');
+      await undo(page, before.xml);
+      await redo(page, after.xml);
+    }
+  });
+
   await runCase('collection-participant-multiplicity',markersFixture,async page=>{
     for(const [id,name,relative] of [['DataRef','toggle-is-collection'],['Pool','toggle-participant-multiplicity',{x:12,y:35}]]) {
       const before=await readModel(page);await openShapeMenu(page,id,relative);await action(page,name);
