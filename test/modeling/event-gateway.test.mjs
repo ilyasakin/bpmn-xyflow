@@ -91,6 +91,12 @@ const cases = [
     [ [ 'Old', 'B', 'R' ] ], true, c => c.connect('A', 'R') ],
   [ 'replacing a gateway resolves multiple targets and keeps the last duplicate',
     [ [ 'Old', 'A', 'R' ], [ 'First', 'H', 'R' ], [ 'Last', 'H', 'R' ], [ 'Spare', 'A', 'T' ], [ 'Timer', 'H', 'T' ] ], true, c => c.replace('H') ],
+  [ 'deleting a timer after the gateway rejoins the receiver and removes its boundary',
+    [ [ 'First', 'G', 'T' ], [ 'Last', 'T', 'R' ] ], true, c => {
+      if (c.m.commandStack) c.m.delete(c.get('T'));
+      else c.m.get('modeling').removeShape(c.get('T'));
+      return c.get('First');
+    } ],
   [ 'reconnecting from another gateway removes the boundary but preserves existing incoming flows',
     [ [ 'Old', 'A', 'R' ], [ 'First', 'H', 'R' ] ], true, c => c.reconnect('First', 'source', 'G') ],
   [ 'retargeting an event gateway removes the new target boundary',

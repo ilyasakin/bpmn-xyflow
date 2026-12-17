@@ -13,6 +13,7 @@ export const BROWSER_SUITES = Object.freeze({
   'test:browser:viewer': 'test/viewer/browser-parity.mjs',
   'test:browser:scenarios': 'test/scenarios/browser.mjs',
   'test:browser:actions': 'test/modeling/browser-actions.mjs',
+  'test:browser:event-gateway': 'test/modeling/browser-event-gateway.mjs',
   'test:browser:connections': 'test/modeling/browser-connections.mjs',
   'test:browser:touch': 'test/modeling/browser-touch.mjs',
   'test:browser:core': 'test/modeling/browser-core-controls.mjs',
