@@ -28,7 +28,9 @@ async function exercise(page, name, action) {
     const to = h.screen(before, { x: 561, y: 190 });
     const from = await h.contextConnect(page, 'G');
     assert.equal((await h.hit(page, to)).id, 'R');
-    await h.drag(page, from, to);
+    await h.drag(page, from, to, { cancel: true });
+    await h.noChange(page, before, 'Escape while previewing does not remove old branch or timer');
+    await h.drag(page, await h.contextConnect(page, 'G'), to);
   } else if (action === 'replace') {
     await h.selectNode(page, 'H');
     await h.clickButton(page, '.bpmn-xyflow-context-pad button[title^="Change type"]');
