@@ -250,6 +250,64 @@ try {
     assert.equal(await page.evaluate(id=>window.modeler.getElement(id).parent.id,id),'SellerPool');await historyCycle(page,before,after);await reopen(page,after);
   });
 
+  await run('cross-pool-connection-replacement', cases['order-payment-delivery'], async page => {
+    // The imported diagonal DeliveryMessage crosses the center of the task.
+    const grab = { x: 75, y: 45 };
+    const before = await state(page), buyerPoint = await shapePoint(page, 'ReceiveDelivery', grab);
+    const sellerPoint = await screen(page, { x: 1285, y: 550 });
+    await hit(page, buyerPoint, 'ReceiveDelivery');
+    await drag(page, buyerPoint, sellerPoint, { cancel: true });
+    await unchanged(page, before, 'Escape retains all three original flows');
+
+    let previous = before;
+    for (const [ point, owner, same, other ] of [
+      [ sellerPoint, 'SellerProcess', 'ShipOrder', 'SubmitOrder' ],
+      [ buyerPoint, 'BuyerProcess', 'SubmitOrder', 'ShipOrder' ]
+    ]) {
+      const from = await shapePoint(page, 'ReceiveDelivery', grab);
+      await hit(page, from, 'ReceiveDelivery');
+      await drag(page, from, point);
+      const moved = await state(page), task = moved.byId.ReceiveDelivery;
+      assert.equal(moved.history.size, previous.history.size + 1);
+      assert.equal(task.$parent, moved.byId[owner]);
+      assert.equal(task.incoming.length, 1);
+      assert.equal(task.incoming[0].sourceRef, moved.byId[same]);
+      assert.equal(task.incoming[0].$parent, task.$parent);
+      const messages = moved.byId.OrderCollaboration.messageFlows.filter(flow => flow.targetRef === task);
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].sourceRef, moved.byId[other]);
+      assert.equal(moved.byId.BuyerFlow3, undefined, 'no message to an end event');
+      for (const flow of [ task.incoming[0], messages[0] ]) {
+        assert.equal(previous.byId[flow.id], undefined, 'new connection identity');
+        const painted = await page.evaluate(id => {
+          const m = window.modeler, edge = m.getElement(id);
+          const path = m.getContainer().querySelector(`[data-element-id="${id}"] .bpmn-xyflow-connection-visual`);
+          const style = getComputedStyle(path);
+          return {
+            dashed: style.strokeDasharray !== 'none',
+            startMarker: style.markerStart !== 'none',
+            endMarker: style.markerEnd !== 'none',
+            ends: [ 0, path.getTotalLength() ].map(length => {
+              const { x, y } = path.getPointAtLength(length);
+              return { x, y };
+            }),
+            points: edge.waypoints.map(({ x, y }) => ({ x, y }))
+          };
+        }, flow.id);
+        assert.equal(painted.dashed, flow.$type === 'bpmn:MessageFlow');
+        assert.equal(painted.startMarker, painted.dashed);
+        assert.equal(painted.endMarker, true);
+        const route = moved.di(flow.id).waypoint;
+        assert.deepEqual(painted.points, route.map(coords));
+        near(painted.ends[0], route[0], .001);
+        near(painted.ends[1], route.at(-1), .001);
+      }
+      await historyCycle(page, previous, moved);
+      previous = moved;
+    }
+    await reopen(page, previous);
+  });
+
   await run('invalid-drop-into-empty-participant',cases['order-payment-delivery'],async page=>{
     // API setup only: a black-box participant supplies the prohibited drop target.
     await page.evaluate(()=>{const m=window.modeler,pool=m.addShape('bpmn:Participant',{x:750,y:825},{isExpanded:false});if(!pool)throw Error('Black-box setup failed');m.resizeShape(pool,{x:30,y:735,width:1450,height:180});window.advancedEmptyPool=pool.id;});
