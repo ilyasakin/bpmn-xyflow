@@ -200,6 +200,28 @@ try {
     }
   });
 
+  for (const gesture of [ 'keyboard', 'context-pad' ]) {
+    await runCase('splice-middle-' + gesture, replacementFixture, async page => {
+      const before = await readModel(page);
+      await clickShape(page, 'Mid');
+      if (gesture === 'keyboard') await page.keyboard.press('Delete');
+      else await page.click('.bpmn-xyflow-context-pad button[title="Delete"]');
+      const after = await readModel(page);
+      assert.equal(after.byId.Mid, undefined);
+      assert.equal(after.byId.Outgoing, undefined);
+      assert.equal(after.byId.Incoming.sourceRef.id, 'Source');
+      assert.equal(after.byId.Incoming.targetRef.id, 'Target');
+      assert.deepEqual(after.di('Incoming').waypoint.map(p => [ p.x, p.y ]), [ [ 350, 260 ], [ 750, 260 ] ]);
+      assert.equal(await page.evaluate(() => window.modeler.commandStack.size()), 1);
+      const point = await graphPoint(page, 518, 260);
+      assert.equal(await page.evaluate(({ x, y }) =>
+        document.elementFromPoint(x, y)?.closest('[data-element-id]')?.getAttribute('data-element-id'), point),
+        'Incoming', 'the retained arrow is hit-testable where the deleted event stood');
+      await undo(page, before.xml);
+      await redo(page, after.xml);
+    });
+  }
+
   await runCase('event-replacement-prunes-invalid-edges',replacementFixture,async page=>{
     // The upstream menu does not offer Task -> Event. Use its actual supported
     // intermediate -> End/Start rows to exercise incoming/outgoing cleanup.

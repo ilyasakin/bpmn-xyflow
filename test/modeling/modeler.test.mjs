@@ -325,12 +325,25 @@ test('copying cross-pool tasks omits message flows; copying both participants pr
  const messages=m.getGraph().edges.filter(e=>e.type==='bpmn:MessageFlow'&&processIds.has(e.source.businessObject.$parent.id));
  assert.equal(messages.length,2);await oracle(m);m.destroy();
 });
-test('deleting a drilled child cleans all referencing DI and invisible edges across sibling planes',async()=>{
+test('deleting a drilled child rejoins both independent planes without stale DI',async()=>{
  const m=await model('test/fixtures/scenarios/order-payment-delivery.bpmn');
  await m.drillInto(m.getElement('Payment'));const child=m.getElement('CapturePayment');
+ m.moveShapes([m.getElement('PaymentStart'),child,m.getElement('PaymentEnd')],{x:70,y:30});
  const before=await m.getXML();m.delete(child);
- assert.ok(m.getDefinitions().diagrams.every(diagram=>!diagram.plane.planeElement.some(di=>di.bpmnElement.id==='CapturePayment'||di.bpmnElement.id==='PaymentFlow1'||di.bpmnElement.id==='PaymentFlow2')));
- await oracle(m);m.undo();assert.equal(await m.getXML(),before);
+ assert.equal(m.getDefinitions().diagrams.length,2);
+ for(const {plane} of m.getDefinitions().diagrams){
+  assert.ok(!plane.planeElement.some(di=>['CapturePayment','PaymentFlow2'].includes(di.bpmnElement.id)));
+  const flows=plane.planeElement.filter(di=>di.bpmnElement.id==='PaymentFlow1');
+  assert.equal(flows.length,1);
+  assert.equal(flows[0].bpmnElement.targetRef.id,'PaymentEnd');
+  assert.deepEqual(flows[0].waypoint.map(({x,y})=>[x,y]),plane.bpmnElement.id==='Payment'
+   ? [[486,465],[690,465]] : [[416,435],[620,435]]);
+ }
+ await oracle(m);
+ await m.navigateBack();
+ assert.equal(m.getElement('PaymentFlow1').target.id,'PaymentEnd');
+ assert.deepEqual(m.getElement('PaymentFlow1').waypoints.map(({x,y})=>[x,y]),[[416,435],[620,435]]);
+ m.undo();assert.equal(await m.getXML(),before);
  await m.navigateBack();m.delete(m.getElement('Payment'));
  assert.ok(!m.getDefinitions().diagrams.some(diagram=>diagram.plane.bpmnElement.id==='Payment'));
  await oracle(m);m.undo();await m.drillInto(m.getElement('Payment'));assert.ok(m.getElement('CapturePayment'));m.destroy();
