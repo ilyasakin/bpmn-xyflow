@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createAnchorHarness } from '../helpers/anchor-ux-browser.mjs';
-import { paintReferenceExpectation } from '../helpers/connection-paint-oracles.mjs';
+import { assertFreshGatewayMarkers } from '../helpers/connection-paint-oracles.mjs';
 import { endpoint, revealNative } from '../helpers/anchor-followup-controls.mjs';
 import { assertOnlyAnchorGeometry } from '../helpers/anchor-model-guard.mjs';
 import { runFollowupCases, assertFollowupPortClosed } from '../helpers/anchor-followup-lifecycle.mjs';
@@ -123,6 +123,8 @@ export async function gatewayReplacementExpectation(oracle,xml,id){
  // Moddle reference properties are intentionally non-enumerable. Carry their
  // declared values explicitly before replacing every reference to the owner.
  for(const property of old.$descriptor.properties)if(property.isReference&&!property.isVirtual&&Object.hasOwn(old,property.name))next[property.name]=old[property.name];
+ const drawing=expected.rootElement.diagrams.flatMap(d=>d.plane.planeElement).find(di=>di.bpmnElement===old);
+ delete drawing.isMarkerVisible;
  next.$parent=old.$parent;
  const list=old.$parent.flowElements;list[list.indexOf(old)]=next;
  for(const object of Object.values(expected.elementsById))for(const property of object.$descriptor?.properties||[]){if(!property.isReference||property.isVirtual)continue;const value=object[property.name];if(Array.isArray(value))object[property.name]=value.map(v=>v===old?next:v);else if(value===old)object[property.name]=next;}
@@ -134,7 +136,7 @@ async function replaceGateway(h,page,id,key){
  const selector='.bpmn-xyflow-replace-menu [data-action="replace-with-parallel-gateway"]';
  assert.equal(await page.$eval(selector,e=>e.textContent),'Parallel gateway');await h.clickButton(page,selector);await h.settle(page);
  const after=await h.state(page);assert.equal(h.node(after,id).type,'bpmn:ParallelGateway');
- assert.equal(await gatewayReplacementExpectation(h.oracle,before.xml,id),after.canonical,'replace changes only the Gateway type and its corresponding object references');
+ assert.equal(await gatewayReplacementExpectation(h.oracle,before.xml,id),after.canonical,'replace changes the Gateway type, removes the XOR marker and updates its references');
  for(const e of Object.values(after.edges).filter(e=>e.source===id||e.target===id))fixed(h.node(after,id),e.source===id?e.points[0]:e.points.at(-1));
  await h.history(page,before,after);await h.save(page,key,{id});
 }
@@ -156,19 +158,22 @@ async function copyLegacy(h,page,key){
  await h.history(page,initial,copied);await h.save(page,key+'-legacy-copy',{legacy,copied:e,dx,dy});
  await reconnect(h,page,key+'-adopt',e.id,'target',copyG.id,1);return{original:flowId,copied:e.id};
 }
-// Pinned reference import materializes this one default on fresh Exclusive
-// Gateway DI. This adapter changes only the independently expected document;
-// the visible export/paste still uses the exact local XML unchanged.
 export async function gatewayReferenceReopenState(_h,state,ids){
- assert.equal(new Set(ids).size,ids.length);let canonical=state.canonical;const referenceAdjustments=[];
- for(const id of ids){const expected=await paintReferenceExpectation(canonical||state.xml,id);canonical=expected.canonical;referenceAdjustments.push(expected.adjustment);}
- return {...state,canonical,referenceAdjustments};
+ await assertFreshGatewayMarkers(state.xml,ids);
+ return {...state,referenceAdjustments:[]};
 }
 
 async function workflow(h,page,key,{index,selected}){
  await page.evaluate(observeGatewayMarkerInput);
  await h.zoom(page,selected?1.4:.6);
  const source=await h.palette(page,'Gateway',{x:850,y:480}),other=await h.palette(page,'Gateway',{x:550,y:760}),target=await h.palette(page,'Task',{x:1250,y:760});
+ for(const gateway of [source,other]){
+  const marker=await page.$eval(`#viewer [data-element-id="${gateway}"] > path`,el=>{
+   const style=getComputedStyle(el),box=el.getBoundingClientRect();
+   return box.width>0&&box.height>0&&style.visibility==='visible'&&style.fill!=='none'&&Number(style.opacity)>0;
+  });
+  assert.equal(marker,true,'fresh ExclusiveGateway paints its X');
+ }
  await create(h,page,key+'-cancel',source,target,index,selected,{cancel:true});const id=await create(h,page,key+'-create',source,target,index,selected);
  await createIncoming(h,page,key+'-incoming',target,source,(index+1)%4);
  await reconnect(h,page,key+'-source-cancel',id,'source',other,index,{cancel:true});await reconnect(h,page,key+'-source',id,'source',other,index);

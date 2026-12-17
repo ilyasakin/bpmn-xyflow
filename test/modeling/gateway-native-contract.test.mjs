@@ -34,14 +34,15 @@ test('serialized native collector reads geometry and actual paint without module
 });
 
 
-test('actual pinned reopen adds only the known absent ExclusiveGateway marker defaults',async()=>{
+test('actual pinned reopen preserves fresh ExclusiveGateway markers with no adjustment',async()=>{
  const dom=await setupDOM();try{const {default:Local}=await dom.loadModule('/lib/Modeler.js'),{default:Reference}=await dom.loadModule('/node_modules/bpmn-js/lib/Modeler.js'),oracle=new BpmnModdle();
   for(const replace of [false,true]){const m=new Local({container:dom.createContainer(),fitViewOnInit:false}),reference=new Reference({container:dom.createContainer()});try{
    await m.importXML(await readFile('test/fixtures/bpmn/basic.bpmn','utf8'));const a=m.addShape('bpmn:ExclusiveGateway',{x:600,y:400}),b=m.addShape('bpmn:ExclusiveGateway',{x:900,y:500});assert.ok(m.connect(a,m.getElement('Task_1')));if(replace)assert.ok(m.replace(a,'bpmn:ParallelGateway'));
-   const xml=await m.getXML(),state={xml,canonical:(await oracle.toXML((await oracle.fromXML(xml)).rootElement,{format:true})).xml},ids=[a,b].filter(n=>n.type==='bpmn:ExclusiveGateway').map(n=>n.id),expected=await gatewayReferenceReopenState({oracle},state,ids);assert.equal(expected.xml,xml);assert.notEqual(expected.canonical,state.canonical);
+   const xml=await m.getXML(),state={xml,canonical:(await oracle.toXML((await oracle.fromXML(xml)).rootElement,{format:true})).xml},ids=[a,b].filter(n=>n.type==='bpmn:ExclusiveGateway').map(n=>n.id),expected=await gatewayReferenceReopenState({oracle},state,ids);assert.equal(expected.xml,xml);assert.equal(expected.canonical,state.canonical);assert.deepEqual(expected.referenceAdjustments,[]);
    await reference.importXML(xml);const reopened=(await reference.saveXML({format:true})).xml,canonical=async text=>(await oracle.toXML((await oracle.fromXML(text)).rootElement,{format:true})).xml;assert.equal(await canonical(reopened),expected.canonical);
    await assert.rejects(gatewayReferenceReopenState({oracle},state,['Unknown']));await assert.rejects(gatewayReferenceReopenState({oracle},state,['Task_1']));await assert.rejects(gatewayReferenceReopenState({oracle},state,[ids[0],ids[0]]));
    const explicit=await oracle.fromXML(xml),entry=explicit.rootElement.diagrams[0].plane.planeElement.find(di=>di.bpmnElement.id===ids[0]);entry.isMarkerVisible=false;await assert.rejects(gatewayReferenceReopenState({oracle},{xml:(await oracle.toXML(explicit.rootElement,{format:true})).xml},ids));
+   delete entry.isMarkerVisible;await assert.rejects(gatewayReferenceReopenState({oracle},{xml:(await oracle.toXML(explicit.rootElement,{format:true})).xml},ids));
    for(const corrupt of [p=>{p.elementsById.Task_1_di.bounds.x++;},p=>{p.elementsById.Task_1.name='changed';},p=>{p.rootElement.targetNamespace='urn:wrong';},p=>{p.rootElement.diagrams[0].plane.planeElement.reverse();}]){const p=await oracle.fromXML(reopened);corrupt(p);assert.notEqual((await oracle.toXML(p.rootElement,{format:true})).xml,expected.canonical,'unrelated DI/semantic/namespace/order changes remain rejected');}
    assert.equal(await m.getXML(),xml);
   }finally{m.destroy();reference.destroy();}}

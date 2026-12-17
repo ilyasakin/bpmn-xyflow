@@ -29,3 +29,19 @@ export async function paintReferenceExpectation(xml, gatewayId) {
     adjustment: { gatewayId, diId: di.id, property: 'isMarkerVisible', before: 'absent', after: true }
   };
 }
+
+/** Fresh gateways must survive an upstream open/save with NO normalization. */
+export async function assertFreshGatewayMarkers(xml, ids) {
+  assert.equal(new Set(ids).size, ids.length);
+  const parsed = await new BpmnModdle().fromXML(xml);
+  assert.deepEqual(parsed.warnings, []);
+  const shapes = parsed.rootElement.diagrams.flatMap(d => d.plane.planeElement || []);
+  for (const id of ids) {
+    const gateway = parsed.elementsById[id];
+    assert.equal(gateway?.$type, 'bpmn:ExclusiveGateway');
+    const matches = shapes.filter(di => di.bpmnElement === gateway);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].$type, 'bpmndi:BPMNShape');
+    assert.equal(matches[0].isMarkerVisible, true, 'palette gateway has an explicit X marker');
+  }
+}

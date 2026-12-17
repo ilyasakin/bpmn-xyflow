@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { endpoint } from '../helpers/anchor-followup-controls.mjs';
 import { assertOnlyAnchorGeometry } from '../helpers/anchor-model-guard.mjs';
 import { zoomPreviewMotion } from '../helpers/anchor-preview-zoom.mjs';
-import { paintReferenceExpectation, paintReleasePoint } from '../helpers/connection-paint-oracles.mjs';
+import { assertFreshGatewayMarkers, paintReleasePoint } from '../helpers/connection-paint-oracles.mjs';
 import { runViewportSourceCases } from './browser-viewport-source-grabs.mjs';
 
 /** Independent paint contract, deliberately not the production corner algorithm. */
@@ -144,10 +144,10 @@ async function workflow(h, page, key, config) {
     await assertOnlyAnchorGeometry(beforeResize.xml,resized.xml,{shapeIds:[target],edgeIds:[edge.id]});await h.history(page,beforeResize,resized);
   }
   const final=await h.state(page);
-  const referenceExpectation=config.sourceLabel==='Gateway' ? await paintReferenceExpectation(final.xml,source) : null;
-  await h.reopenThroughVisibleReference(page,referenceExpectation ? {...final,canonical:referenceExpectation.canonical} : final,key);
+  if(config.sourceLabel==='Gateway') await assertFreshGatewayMarkers(final.xml,[source]);
+  await h.reopenThroughVisibleReference(page,final,key);
   return {config,source,target,zoomEvidence,sourceEvidence,reconnect:{from,requested,to,release,routePreview,painted},
-    referenceAdjustment:referenceExpectation?.adjustment||null,finalEdge:final.edges[created.id]};
+    referenceAdjustment:null,finalEdge:final.edges[created.id]};
 }
 
 export const connectionPaintCases = [

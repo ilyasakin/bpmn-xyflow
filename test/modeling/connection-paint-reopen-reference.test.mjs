@@ -73,3 +73,46 @@ test('one-property reference expectation rejects unrelated DI, route, semantic a
   }
   await assert.rejects(paintReferenceExpectation(xml,'Task_murosu77_2'),/palette gateway/);
 });
+
+test('imported XOR marker matches the pinned SVG without materializing omitted DI on local save', async () => {
+  const localContainer = dom.createContainer(), upstreamContainer = dom.createContainer();
+  const local = new Local({ container: localContainer, fitViewOnInit: false });
+  const upstream = new Upstream({ container: upstreamContainer });
+  try {
+    for (const flag of [undefined, false, true]) {
+      const attr = 'bpmnElement="' + gatewayId + '"';
+      const input = flag === undefined ? xml : xml.replace(attr, attr + ' isMarkerVisible="' + flag + '"');
+      assert.deepEqual((await local.importXML(input)).warnings, []);
+      assert.deepEqual((await upstream.importXML(input)).warnings, []);
+      const selector = '[data-element-id="' + gatewayId + '"]';
+      const localShape = localContainer.querySelector(selector);
+      const upstreamShape = upstreamContainer.querySelector(selector + ' .djs-visual');
+      assert.ok(localShape?.querySelector('polygon') && upstreamShape?.querySelector('polygon'));
+      const markerPath = shape => shape.querySelector('path')?.getAttribute('d') ?? null;
+      assert.equal(!!markerPath(upstreamShape), flag !== false);
+      assert.equal(markerPath(localShape), markerPath(upstreamShape));
+      assert.equal(await canonical(await local.getXML()), await canonical(input));
+      assert.equal(local.commandStack.size(), 0);
+    }
+  } finally { upstream.destroy(); local.destroy(); }
+});
+
+test('replacing an unmarked XOR with a parallel gateway and back defaults to a marked XOR and undoes exactly', async () => {
+  const m = new Local({ container: dom.createContainer(), fitViewOnInit: false });
+  try {
+    const attr = 'bpmnElement="' + gatewayId + '"';
+    await m.importXML(xml.replace(attr, attr + ' isMarkerVisible="false"'));
+    const node = m.getElement(gatewayId), original = await m.getXML();
+    assert.equal(node.di.isMarkerVisible, false);
+    assert.ok(m.replace(node, 'bpmn:ParallelGateway'));
+    assert.equal(Object.hasOwn(node.di, 'isMarkerVisible'), false);
+    const parallel = await m.getXML();
+    assert.ok(m.replace(node, 'bpmn:ExclusiveGateway'));
+    assert.equal(node.di.isMarkerVisible, true);
+    const marked = await m.getXML();
+    m.undo(); assert.equal(await m.getXML(), parallel);
+    m.undo(); assert.equal(await m.getXML(), original);
+    m.redo(); assert.equal(await m.getXML(), parallel);
+    m.redo(); assert.equal(await m.getXML(), marked);
+  } finally { m.destroy(); }
+});
