@@ -216,6 +216,21 @@ test("resize docking uses original fractional bounds and preserves logical docki
   for (let i = 0; i < 30; i++) assert.deepEqual(remapDocking(original, before, after), result);
 });
 
+test("a pure translation never perturbs fractional dockings on the unchanged axis", () => {
+  const before = { x: 1210, y: 1210, width: 100, height: 80 };
+  // From the diagonal ShipOrder -> ReceiveDelivery import. A single bit of
+  // drift is enough to introduce a pair of false bends on a straight return.
+  const coordinate = 1215.0632911392406;
+  const point = { x: coordinate, y: coordinate, original: { x: coordinate, y: coordinate } };
+  for (const axis of [ "x", "y" ]) {
+    const stable = axis === "x" ? "y" : "x";
+    const moved = remapDocking(point, before, { ...before, [axis]: before[axis] + 430 });
+    assert.equal(moved[stable], coordinate);
+    assert.equal(moved.original[stable], coordinate);
+    assert.equal(moved[axis], coordinate + 430);
+  }
+});
+
 test("cropping circle and diamond keeps axis-aligned tangent fraction without integer rounding", () => {
   const source = shape("StartEvent", 100, 100, 36, 36),
     target = shape("ExclusiveGateway", 300, 100, 50, 50);
